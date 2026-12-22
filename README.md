@@ -1,5 +1,5 @@
 # Lifeboat: Crisis-Aware Capacity Triage on Kubernetes
-CSC3104 Cloud and Distributed Computing, Group 21. Submitted tag: **`v1.0-submission`**.
+A five-person project for CSC3104 Cloud and Distributed Computing at SIT, 2026.
 
 When a flash flood hits, emergency websites get a traffic surge while sharing a cluster with
 analytics and backups, and Kubernetes only reacts once they are already overloaded. Lifeboat is a
@@ -14,23 +14,24 @@ as many emergency requests within 0.5 s, and lost no paused work.
 
 ![Figure 1. Three warning sources vote on a level, the planner decides what to pause, and the active executor carries out the plan while a standby waits.](docs/report/architecture.png)
 
-## For the marker
-| What | Where |
-|---|---|
-| Code as a container image | `GROUP21_lifeboat_image.tar.gz` (submitted file), built by [Dockerfile.submission](Dockerfile.submission) |
-| Step-by-step testing instructions | **[docs/submission/GROUP21_INSTRUCTIONS.pdf](docs/submission/GROUP21_INSTRUCTIONS.pdf)** (source: [docs/TESTING.md](docs/TESTING.md)) |
-| Report | `GROUP21.pdf` (submitted separately) |
-| Measured results (E1-E5) and figures | [results/](results/), files explained in [Results files](#results-files) |
-| Cluster guide (laptop k3d and AWS), troubleshooting | [docs/CLUSTER.md](docs/CLUSTER.md) |
+## My part
+I built the cluster side: the 3-server k3s setup on k3d and AWS, one-command deploys, secrets
+handling, the live flood and rainfall feeds, CI, the redesigned Grafana dashboard, and the scripts that ran
+the AWS experiments. I also fixed bugs across the controller found on real clusters.
 
-Fastest check (Python 3.12, no cluster, about 2 minutes):
+This is my copy of a five-person project, with the full commit history. The team repository is
+[aarrcane/lifeboat](https://github.com/aarrcane/lifeboat); the submitted version is tagged
+`v1.0-submission` there.
+
+## Try it
+Python 3.12, no cluster needed, about a minute:
 ```bash
-git clone https://github.com/aarrcane/lifeboat && cd lifeboat && git checkout v1.0-submission
 python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 make test                                                # expected: 130 passed
 ```
-The whole system on a laptop cluster (`make up`, `make itest`, `make demo`) is in the quick start
-below and, with what you should see at each step, in the instructions PDF.
+To run the whole system on a laptop cluster, see the quick start below. Step-by-step testing
+instructions are in [docs/TESTING.md](docs/TESTING.md), and the AWS guide is in
+[docs/CLUSTER.md](docs/CLUSTER.md).
 
 ## Team
 | Role | Member |
