@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import math
 import random
 from typing import Callable, Iterable, Optional
 
@@ -56,9 +57,8 @@ def gradual_surge_rps(t: float) -> float:
     return NORMAL_RPS
 
 
-def no_crisis_rps(t: float, seed: int = 7) -> float:
+def no_crisis_rps(t: float) -> float:
     """Normal day: slow wiggle, plus two short bursts (a bot, a news link) that are not crises."""
-    import math
     base = NORMAL_RPS * (1 + 0.25 * math.sin(t / 400.0))
     if 400 <= t < 430 or 1100 <= t < 1140:
         base *= 2.5
