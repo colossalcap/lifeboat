@@ -33,9 +33,6 @@ class Monitor:
     def cluster_rps(self) -> float:
         return self.query(self.cfg.q_cluster_rps) or 0.0
 
-    def c1_rps(self) -> float:
-        return self.query(self.cfg.q_c1_rps) or 0.0
-
     # For the forecaster: "no data" must stay None. Feeding 0.0 during a Prometheus outage
     # (or before the first scrape) teaches the baseline that normal traffic is ~0, so normal
     # traffic afterwards looks like a 10x surge and S3 votes L2 (found by p6_live_check.py).
