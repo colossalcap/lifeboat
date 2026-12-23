@@ -16,6 +16,7 @@ from .k8s_actions import K8sActions
 from .k8s_plan_store import K8sPlanStore
 from .lease import LeaseElector
 from .models import Level, Reading
+from .monitor import Monitor
 from .override_store import NONE as NO_OVERRIDE, K8sOverrideStore
 from .planner import c1_floor_from_plan, c1_sizing_rps, make_plan
 from .signing import sign
@@ -32,7 +33,7 @@ class Lifeboat:
             kconfig.load_kube_config()
         self.cfg = cfg
         self.cp = checkpoint.from_env()
-        self.monitor = __import__("lifeboat.monitor", fromlist=["Monitor"]).Monitor(cfg)
+        self.monitor = Monitor(cfg)
         self.book = ingest.ReadingBook()
         self.voter = Voter(cfg.hmac_secret, cfg.calm_minutes * 60, cfg.vote_window_s)
         self.traffic = TrafficForecaster(cfg.holt_alpha, cfg.holt_beta, cfg.forecast_horizon_steps,

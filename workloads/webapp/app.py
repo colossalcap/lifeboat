@@ -17,7 +17,8 @@ LAT = Histogram("http_request_duration_seconds", "latency", ["tier"],
 
 def degraded() -> bool:
     try:
-        return open(FEATURES_FILE).read().strip() == "true"   # ConfigMap volume, updated by Lifeboat at L3
+        with open(FEATURES_FILE) as f:                        # ConfigMap volume, updated by Lifeboat at L3
+            return f.read().strip() == "true"
     except OSError:
         return False
 

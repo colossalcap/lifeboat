@@ -6,10 +6,10 @@ from typing import Optional
 from kubernetes import client
 from kubernetes.client.rest import ApiException
 
-TIMEOUT_S = 5            # every API call: a hung call must not stall the loop past the Lease
-
 from .models import PlanRecord
 from .plan_store import Fenced
+
+TIMEOUT_S = 5            # every API call: a hung call must not stall the loop past the Lease
 
 GROUP, VERSION, PLURAL, KIND = "lifeboat.sit.edu", "v1", "triageplans", "TriagePlan"
 

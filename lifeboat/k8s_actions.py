@@ -7,12 +7,12 @@ import time
 from kubernetes import client
 from kubernetes.client.rest import ApiException
 
-TIMEOUT_S = 5            # every API call: a hung call must not stall the loop past the Lease
-
 from .checkpoint import CheckpointStore
 from .config import Config
 from .models import Step
 from .plan_store import Gone
+
+TIMEOUT_S = 5            # every API call: a hung call must not stall the loop past the Lease
 
 log = logging.getLogger("lifeboat.actions")
 

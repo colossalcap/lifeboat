@@ -25,12 +25,7 @@ SECRET = tcl.SECRET
 REAL_LIST_WORKLOADS = discovery.list_workloads
 
 
-@pytest.fixture(autouse=True)
-def no_cluster(monkeypatch):
-    monkeypatch.setattr(tcl.ctl.discovery, "list_workloads", lambda cfg, cp: [])
-    monkeypatch.setattr(tcl.ctl.discovery, "free_millis", lambda *a: 0.0)
-    monkeypatch.setattr(tcl.ctl, "make_plan",
-                        lambda level, *a, **k: list(tcl.PLAN) if level >= Level.L2 else [])
+no_cluster = tcl.no_cluster                           # same autouse fixture as test_controller_logic
 
 
 def post(path, body, book=None, headers=None, now=1000.0, on_override=lambda lvl, who: None):

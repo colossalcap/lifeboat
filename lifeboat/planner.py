@@ -68,8 +68,6 @@ def make_plan(level: Level, workloads: list[Workload], c1_rps_forecast: float,
 
     by = lambda t: [w for w in workloads if w.tier == t]  # noqa: E731
     c1, c3, c4, ph = by(Tier.C1), by(Tier.C3), by(Tier.C4), by(Tier.PLACEHOLDER)
-    steps: list[Step] = []
-
     # ---- C1 targets: sized from the traffic at every level from L1 up, at least a few extra pods
     c1_total = sum(w.millis for w in c1)
     needed = c1_rps_forecast * cfg.cost_millis_per_rps + cfg.margin_millis
@@ -119,5 +117,4 @@ def make_plan(level: Level, workloads: list[Workload], c1_rps_forecast: float,
             "set_configmap", cfg.workload_namespace, cfg.c2_configmap,
             {"data": {"degraded": "true"}, "delta_millis": 0}))
 
-    steps = pauses + placeholder_steps + c1_scale + config_steps
-    return steps
+    return pauses + placeholder_steps + c1_scale + config_steps
