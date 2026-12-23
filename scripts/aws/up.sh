@@ -31,7 +31,11 @@ SSH=(ssh -i "$SSH_KEY" -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new -o Con
 aws sts get-caller-identity >/dev/null 2>&1 || {
   echo "AWS credentials missing or expired. Learner Lab: Start Lab > AWS Details > copy into ~/.aws/credentials" >&2; exit 1; }
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
-ALLOW_CIDR="${ALLOW_CIDR:-$(curl -s https://checkip.amazonaws.com)/32}"
+if [[ -z "${ALLOW_CIDR:-}" ]]; then
+  my_ip="$(curl -sf --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]')" \
+    || { echo "Could not look up your public IP: set ALLOW_CIDR=a.b.c.d/32" >&2; exit 1; }
+  ALLOW_CIDR="$my_ip/32"
+fi
 
 save() { echo "$1=\"$2\"" >> "$STATE"; }   # written as we go, so down.sh can clean up a half-finished run
 save REGION "$AWS_DEFAULT_REGION"
@@ -129,7 +133,7 @@ aws ec2 wait instance-running --instance-ids "$I2" "$I3"
 
 echo "== waiting for 3 Ready nodes"
 for _ in $(seq 1 60); do
-  n="$("${SSH[@]}" "ubuntu@$EIP" "sudo k3s kubectl get nodes --no-headers 2>/dev/null | grep -c ' Ready'" || echo 0)"
+  n="$("${SSH[@]}" "ubuntu@$EIP" "sudo k3s kubectl get nodes --no-headers 2>/dev/null | grep -c ' Ready'" || true)"
   [[ "$n" -ge 3 ]] && break
   sleep 10
 done
