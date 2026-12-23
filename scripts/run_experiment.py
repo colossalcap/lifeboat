@@ -51,10 +51,6 @@ SURGE_START, SURGE_END, LOAD_END = 150, 330, 360
 # used a baseline of about 2.5 req/s instead of 6 (4 C1 pods instead of 7).
 WARM_S, LIFEBOAT_RESTART_AT_S = 210, 75
 
-
-def shifted(stages: str, by: int) -> str:
-    """Locust STAGES with every end time moved `by` seconds later (the warm-up phase)."""
-    return ",".join(f"{int(e) + by}:{u}" for e, u in (p.split(":") for p in stages.split(",")))
 RECOVERY_WAIT_S = 480                  # after t = 330: at most this long for the workloads to be back
 C1_PEAK_RPS, COST_MILLIS_PER_RPS, POD_MILLIS = 120, 20, 250
 C1_NEEDED = math.ceil(C1_PEAK_RPS * COST_MILLIS_PER_RPS / POD_MILLIS)   # 10 ready pods = capacity
@@ -81,6 +77,11 @@ EXPERIMENT_ENV = ("LIFEBOAT_CALM_MINUTES=1", "LIFEBOAT_FORECAST_WARMUP_SAMPLES=4
 RESTORE_ENV = tuple(e.split("=")[0] + "-" for e in EXPERIMENT_ENV)
 
 
+def shifted(stages: str, by: int) -> str:
+    """Locust STAGES with every end time moved `by` seconds later (the warm-up phase)."""
+    return ",".join(f"{int(e) + by}:{u}" for e, u in (p.split(":") for p in stages.split(",")))
+
+
 # ---------------------------------------------------------------- kubectl
 def sh(*cmd: str, check: bool = True, env: Optional[dict] = None, stdin: Optional[str] = None,
        timeout: float = 300) -> str:
@@ -99,10 +100,10 @@ def kubectl(*args: str, check: bool = True, stdin: Optional[str] = None, timeout
 
 
 def kjson(*args: str) -> dict:
-    out = kubectl(*args, "-o", "json", check=False, timeout=10)
     try:
+        out = kubectl(*args, "-o", "json", check=False, timeout=10)
         return json.loads(out) if out.strip() else {}
-    except json.JSONDecodeError:
+    except (subprocess.TimeoutExpired, json.JSONDecodeError):    # one slow call must not end a run
         return {}
 
 
