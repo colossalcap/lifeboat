@@ -148,7 +148,8 @@ def lifeboat_loop(stop: threading.Event, t0: float, cfg: Config, args, log_rows:
     lease = FakeLease()
     lease.holder, lease.transitions = "lifeboat-local-0", 1
     executor = Executor(InMemoryPlanStore(), FakeActions(FakeCluster()), FakeElector("lifeboat-local-0", lease))
-    events = sorted((json.loads(l) for l in open(ROOT / "data" / "scenario_flash_flood.jsonl") if l.strip()),
+    scenario = (ROOT / "data" / "scenario_flash_flood.jsonl").read_text(encoding="utf-8")
+    events = sorted((json.loads(line) for line in scenario.splitlines() if line.strip()),
                     key=lambda e: e["t"])
     ttl = {"S1": 150.0 / args.speed, "S2": 330.0 / args.speed}
     book = ingest.ReadingBook()

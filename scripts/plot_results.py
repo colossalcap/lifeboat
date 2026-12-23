@@ -16,9 +16,14 @@ RES, FIG = ROOT / "results", ROOT / "results" / "figures"
 COLORS = {"B0": "#9e9e9e", "B1": "#64b5f6", "B2": "#ffb74d", "lifeboat": "#2e7d32"}
 
 
+def _read_csv(path) -> list[dict]:
+    with open(path, newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
 def _rows(name: str) -> list[dict] | None:
     p = RES / name
-    return list(csv.DictReader(open(p, newline=""))) if p.exists() else None
+    return _read_csv(p) if p.exists() else None
 
 
 ORDER = ("B0", "B1", "B2", "lifeboat")
@@ -87,7 +92,7 @@ def e1_timeline(plt) -> list[str]:
     labelled = set()
     for p in runs:
         setup = p.parent.name.rsplit("-", 1)[0]
-        rows = list(csv.DictReader(open(p, newline="")))
+        rows = _read_csv(p)
         first = setup not in labelled
         labelled.add(setup)
         ax.plot([float(r["t"]) for r in rows], [int(r["c1_ready"]) for r in rows],
