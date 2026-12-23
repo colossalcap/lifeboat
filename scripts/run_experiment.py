@@ -100,10 +100,10 @@ def kubectl(*args: str, check: bool = True, stdin: Optional[str] = None, timeout
 
 
 def kjson(*args: str) -> dict:
+    out = kubectl(*args, "-o", "json", check=False, timeout=10)
     try:
-        out = kubectl(*args, "-o", "json", check=False, timeout=10)
         return json.loads(out) if out.strip() else {}
-    except (subprocess.TimeoutExpired, json.JSONDecodeError):    # one slow call must not end a run
+    except json.JSONDecodeError:
         return {}
 
 
@@ -224,17 +224,20 @@ def locust_done() -> bool:
 def record(t0: float) -> list[dict]:
     rows, nxt = [], t0
     while True:
-        now = time.time()
-        row = sample(now - t0)
-        rows.append(row)
-        t = now - t0
-        if t >= LOAD_END and locust_done() and back_to_normal(row):
-            break
+        t = time.time() - t0
+        try:
+            row = sample(t)
+            rows.append(row)
+            if t >= LOAD_END and locust_done() and back_to_normal(row):
+                break
+        except subprocess.TimeoutExpired:    # one slow call must not end a run
+            print(f"  warning: kubectl timed out at t={t:.0f}s")
         if t >= SURGE_END + RECOVERY_WAIT_S:
             print("  warning: workloads not back within the wait")
             break
-        if int(t) % 30 == 0:
-            print(f"  t={t:5.0f}s level={row['level']} C1 {row['c1_ready']}/{row['c1_spec']} "
+        if rows and int(t) % 30 == 0:
+            row = rows[-1]
+            print(f"  t={row['t']:5.0f}s level={row['level']} C1 {row['c1_ready']}/{row['c1_spec']} "
                   f"C3 susp={row['c3_suspend']} act={row['c3_active']} C4 susp={row['c4_suspend']} "
                   f"act={row['c4_active']}", flush=True)
         nxt += 1.0
