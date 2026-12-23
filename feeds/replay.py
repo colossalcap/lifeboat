@@ -7,6 +7,7 @@ Each line: {"t": seconds_from_start, "source": "S1", "level": 2}
 import argparse
 import json
 import time
+from pathlib import Path
 
 from . import common
 
@@ -17,7 +18,7 @@ if __name__ == "__main__":
     ap.add_argument("file")
     ap.add_argument("--speed", type=float, default=1.0)
     a = ap.parse_args()
-    events = [json.loads(l) for l in open(a.file) if l.strip()]
+    events = [json.loads(line) for line in Path(a.file).read_text(encoding="utf-8").splitlines() if line.strip()]
     start = time.time()
     for e in sorted(events, key=lambda e: e["t"]):
         time.sleep(max(0.0, start + e["t"] / a.speed - time.time()))
