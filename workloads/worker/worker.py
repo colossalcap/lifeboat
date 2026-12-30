@@ -34,12 +34,6 @@ def event(kind: str) -> None:
         print(f"[{NAME}] could not record {kind} event: {e}", flush=True)
 
 
-event("start")
-seen_request = store.last_request_ts(NAME)
-last_cp = time.time()
-last_poll = 0.0
-
-
 def save(reason: str) -> None:
     store.save(NAME, state)
     print(f"[{NAME}] checkpoint ({reason}) at unit {state['unit']}", flush=True)
@@ -54,7 +48,14 @@ def on_term(*_):
     sys.exit(0 if state["unit"] >= TOTAL else 143)
 
 
+# Before any further store call: Python runs as PID 1 here, and PID 1 ignores a SIGTERM it has no
+# handler for, so a pod paused while starting would hang until it is killed.
 signal.signal(signal.SIGTERM, on_term)
+
+event("start")
+seen_request = store.last_request_ts(NAME)
+last_cp = time.time()
+last_poll = 0.0
 
 while state["unit"] < TOTAL:
     time.sleep(UNIT_S)
