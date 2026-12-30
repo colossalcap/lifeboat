@@ -1,7 +1,16 @@
-import hmac
+"""HMAC-SHA256 signatures on warning readings."""
 import hashlib
+import hmac
 
 from .models import Reading
+
+DEV_SECRET = "dev-secret-change-me"          # for tests and offline demos only
+PUBLIC_SECRETS = frozenset({"", DEV_SECRET, "replace-with-a-long-random-string"})   # last: .env.example
+
+
+def is_private(secret: str) -> bool:
+    """False for an empty key or one that anyone can read in this repository."""
+    return secret.strip() not in PUBLIC_SECRETS
 
 
 def _payload(r: Reading) -> bytes:

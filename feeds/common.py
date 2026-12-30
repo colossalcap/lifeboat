@@ -1,21 +1,14 @@
 """Shared by the PUB / NEA serverless functions and the replayer."""
-import json
 import os
-from pathlib import Path
 import socket
 import time
-import urllib.error
-import urllib.request
+from pathlib import Path
 
-try:
-    import requests
-except ModuleNotFoundError:  # pragma: no cover - stdlib fallback when running outside venv
-    requests = None
+import requests
 
 from lifeboat.models import Reading
-from lifeboat.signing import sign
+from lifeboat.signing import DEV_SECRET, sign
 
-DEFAULT_SECRET = "dev-secret-change-me"
 SECRET_PATHS = (
     Path("/var/openfaas/secrets/LIFEBOAT_HMAC_SECRET"),
     Path("/var/openfaas/secrets/lifeboat-secrets"),
@@ -35,7 +28,7 @@ def load_secret(secret_paths=SECRET_PATHS) -> str:
                     return val
         except OSError:
             continue
-    return DEFAULT_SECRET
+    return DEV_SECRET                            # offline use only: a deployed controller rejects it
 
 
 SECRET = load_secret()
@@ -58,20 +51,10 @@ def targets() -> list[str]:
 
 
 def _post_json(url: str, payload: dict, timeout: float = 3.0) -> int:
-    if requests is not None:
-        try:
-            return requests.post(url, json=payload, timeout=timeout).status_code
-        except requests.RequestException:
-            return 0
-    req = urllib.request.Request(
-        url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"
-    )
+    """HTTP status, or 0 if the replica could not be reached."""
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status
-    except urllib.error.HTTPError as e:
-        return e.code
-    except OSError:
+        return requests.post(url, json=payload, timeout=timeout).status_code
+    except requests.RequestException:
         return 0
 
 
@@ -81,13 +64,9 @@ def send(r: Reading) -> list[int]:
 
 def get_json(url: str):
     hdrs = {"User-Agent": "lifeboat-feed/1.0", "Accept": "application/json"}
-    if requests is not None:
-        resp = requests.get(url, headers=hdrs, timeout=10)
-        resp.raise_for_status()
-        return resp.json()
-    req = urllib.request.Request(url, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=10) as resp:  # TLS verified; never fall back to unverified
-        return json.loads(resp.read().decode())
+    resp = requests.get(url, headers=hdrs, timeout=10)
+    resp.raise_for_status()
+    return resp.json()
 
 
 class BadPayload(ValueError):

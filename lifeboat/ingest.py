@@ -2,7 +2,8 @@
 (feeds POST to every pod via the headless Service) so both can run voter+planner.
 
 Endpoints:
-  GET  /healthz   -> 200 {"ok": true}
+  GET  /healthz   -> 200 {"ok": true}, or 503 when the control loop has not finished a tick for a
+                     while (liveness)
   POST /readings  -> body: {"source", "level", "ts", "expires_at", "sig"}
                      202 Accepted if valid HMAC and not expired
                      400 Bad Request if malformed JSON/fields or level not 0-3 (reason="malformed")
@@ -18,7 +19,7 @@ Endpoints:
                      400 Bad Request if level is not null or 0-3
                      401 Unauthorized if token missing or invalid
                      503 if the override could not be stored (nothing changed: retry)
-  GET  /healthz   -> 503 when the control loop has not finished a tick for a while (liveness)
+  Any POST        -> 400 if Content-Length is not a valid size, 413 above MAX_BODY_BYTES
 """
 from __future__ import annotations
 
@@ -30,28 +31,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Mapping, Optional
 
-try:
-    from . import metrics
-except ModuleNotFoundError:  # pragma: no cover - fallback when prometheus_client is absent
-    class _CounterChild:
-        def __init__(self) -> None:
-            self.value = 0
-
-        def inc(self, amount: int = 1) -> None:
-            self.value += amount
-
-    class _FallbackCounter:
-        def __init__(self) -> None:
-            self._children: dict[str, _CounterChild] = {}
-
-        def labels(self, reason: str) -> _CounterChild:
-            return self._children.setdefault(reason, _CounterChild())
-
-    class _FallbackMetrics:
-        BAD_READINGS = _FallbackCounter()
-
-    metrics = _FallbackMetrics()  # type: ignore[assignment]
-
+from . import metrics
 from .models import Level, Reading
 from .signing import verify
 
@@ -59,6 +39,8 @@ log = logging.getLogger("lifeboat.ingest")
 
 MAX_CLOCK_SKEW_S = 30.0       # a reading may be stamped at most this far ahead of our clock
 MAX_LIFETIME_S = 900.0        # and be valid for at most this long (feeds use 60-330 s)
+MAX_BODY_BYTES = 64 * 1024    # a reading or an override is well under 1 KB
+REQUEST_TIMEOUT_S = 10        # a caller that stops sending must not hold a thread forever
 
 
 class ReadingBook:
@@ -140,6 +122,8 @@ def serve(port: int, secret: str, book: ReadingBook,
           on_override: Callable[[Optional[Level], str], None],
           healthy: Callable[[], bool] = lambda: True) -> ThreadingHTTPServer:
     class H(BaseHTTPRequestHandler):
+        timeout = REQUEST_TIMEOUT_S
+
         def _reply(self, code: int, body: dict | None = None) -> None:
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
@@ -159,7 +143,17 @@ def serve(port: int, secret: str, book: ReadingBook,
 
         def do_POST(self):
             try:
-                raw = self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if length < 0:
+                self._reply(400, {"error": "malformed"})
+                return
+            if length > MAX_BODY_BYTES:                    # refused before a byte of it is read
+                self._reply(413, {"error": "too_large"})
+                return
+            try:
+                raw = self.rfile.read(length)
                 code, resp = handle_post(self.path, raw, self.headers, secret, book, on_override)
             except Exception:                              # never leave a caller without a reply
                 log.exception("ingest request failed")

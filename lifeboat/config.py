@@ -5,6 +5,8 @@ import dataclasses
 import os
 import socket
 
+from .signing import DEV_SECRET
+
 
 def _bool(v: str) -> bool:
     return str(v).strip().lower() in ("1", "true", "yes", "on")
@@ -22,7 +24,7 @@ class Config:
     lease_duration_s: int = 15
 
     # --- security / ingest
-    hmac_secret: str = "dev-secret-change-me"
+    hmac_secret: str = DEV_SECRET        # the operator refuses to start with this default
     ingest_port: int = 8081
     metrics_port: int = 9100
 

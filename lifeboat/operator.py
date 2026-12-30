@@ -5,6 +5,7 @@ import kopf
 
 from .config import Config
 from .controller import Lifeboat
+from .signing import is_private
 
 _app = None
 
@@ -12,10 +13,13 @@ _app = None
 @kopf.on.startup()
 def startup(settings: kopf.OperatorSettings, **_):
     global _app
+    cfg = Config.from_env()
+    if not is_private(cfg.hmac_secret):           # it signs readings and guards /override
+        raise kopf.PermanentError("LIFEBOAT_HMAC_SECRET is missing or a published default: run `make secrets`")
     settings.peering.standalone = True            # leader election is our own Lease logic
     settings.posting.enabled = False
     logging.getLogger().setLevel(logging.INFO)
-    _app = Lifeboat(Config.from_env())
+    _app = Lifeboat(cfg)
     _app.start()
 
 
