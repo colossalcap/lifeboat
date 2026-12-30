@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
+import requests
 import yaml
 
 from lifeboat.config import Config
@@ -89,11 +90,12 @@ def test_no_data_does_not_poison_the_baseline():
     f = TrafficForecaster(CFG.holt_alpha, CFG.holt_beta, CFG.forecast_horizon_steps, 2, 4, 8)
     for _ in range(40):
         f.observe(10)
-    m = Monitor(Config(prometheus_url="http://127.0.0.1:1"))
-    for _ in range(40):                              # 10 min Prometheus outage
-        rps = m.cluster_rps_sample()
-        if rps is not None:
-            f.observe(rps)
+    m = Monitor(CFG)
+    with mock.patch("lifeboat.monitor.requests.get", side_effect=requests.ConnectionError("down")):
+        for _ in range(40):                          # 10 min Prometheus outage
+            rps = m.cluster_rps_sample()
+            if rps is not None:
+                f.observe(rps)
     for _ in range(5):
         f.observe(10)
     assert f.level() == Level.L0 and abs(f.baseline - 10) < 1

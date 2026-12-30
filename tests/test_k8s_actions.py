@@ -1,5 +1,6 @@
-import time
+import pytest
 
+from lifeboat import k8s_actions
 from lifeboat.checkpoint import FileCheckpointStore
 from lifeboat.config import Config
 from lifeboat.k8s_actions import K8sActions
@@ -16,14 +17,31 @@ def actions(tmp_path, **cfg):
     return a
 
 
-def test_wait_is_bounded_by_half_the_lease(tmp_path):
+class Clock:
+    """Stands in for the time module, so waits are exact and cost no real time."""
+    now = 1000.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = Clock()
+    monkeypatch.setattr(k8s_actions, "time", c)
+    return c
+
+
+def test_wait_is_bounded_by_half_the_lease(tmp_path, clock):
     a = actions(tmp_path, checkpoint_wait_s=60, lease_duration_s=4)
-    t0 = time.time()
     a.prepare([job("j1"), job("j2"), job("j3")])                  # nobody answers
-    assert time.time() - t0 < 3                                   # one wait of <= 2 s, not 3 x 60 s
+    assert clock.now == 1002.0                                    # one wait of 2 s, not 3 x 60 s
 
 
-def test_returns_as_soon_as_all_apps_saved(tmp_path):
+def test_returns_as_soon_as_all_apps_saved(tmp_path, clock):
     a = actions(tmp_path, checkpoint_wait_s=5)
     orig_request = a.cp.request
 
@@ -32,13 +50,11 @@ def test_returns_as_soon_as_all_apps_saved(tmp_path):
         a.cp.save(name, {"unit": 1})
         return ts
     a.cp.request = request_and_answer
-    t0 = time.time()
     a.prepare([job("j1"), job("j2")])
-    assert time.time() - t0 < 1
+    assert clock.now == 1000.0                                    # no wait at all
 
 
 def test_api_404_becomes_gone(tmp_path):
-    import pytest
     from kubernetes.client.rest import ApiException
 
     from lifeboat.plan_store import Gone
