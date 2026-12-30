@@ -37,7 +37,7 @@ Check: `docker info`, `k3d version`, `kubectl version --client`, `helm version`.
 ### 2. Bring everything up
 
 ```bash
-git clone https://github.com/aarrcane/lifeboat && cd lifeboat
+git clone https://github.com/colossalcap/lifeboat && cd lifeboat
 python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 make cluster          # 3 servers, ~1 min
 make import           # build the 3 images and copy them onto every server
@@ -142,6 +142,7 @@ recreate it (`make cluster-down cluster`), or follow
 | `ImagePullBackOff` / `ErrImagePull` | the image is not on that node: `make import restart` |
 | pods `Pending`, "Insufficient cpu" | expected during the surge; that is what Lifeboat triages |
 | `secret "lifeboat-s3" not found` | `make secrets` |
+| Lifeboat stops with "LIFEBOAT_HMAC_SECRET is missing or a published default" | put a random key in `.env` (or delete the file so `make secrets` generates one), then `make secrets restart` |
 | Lifeboat restarting | `kubectl -n lifeboat logs deploy/lifeboat --previous` |
 | `make itest` fails | it prints which check failed; the Lease/TriagePlan code is in `lifeboat/lease.py`, `k8s_plan_store.py`, `executor.py` |
 | AWS "credentials expired" | copy fresh ones from AWS Details |

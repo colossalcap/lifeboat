@@ -1,123 +1,168 @@
-# Lifeboat: Crisis-Aware Capacity Triage on Kubernetes
-A five-person project for CSC3104 Cloud and Distributed Computing at SIT, 2026.
+# Lifeboat
 
-When a flash flood hits, emergency websites get a traffic surge while sharing a cluster with
-analytics and backups, and Kubernetes only reacts once they are already overloaded. Lifeboat is a
-small Kubernetes controller that turns early warnings (PUB flood alerts, NEA rainfall and a
-forecast of the cluster's own traffic) into a severity level through a 2-of-3 vote, then makes
-room for the emergency service *before* the surge by pausing, not killing, less important work.
-Two replicas share the plan through etcd, so a standby finishes the triage if the active one crashes.
+[![CI](https://github.com/colossalcap/lifeboat/actions/workflows/ci.yml/badge.svg)](https://github.com/colossalcap/lifeboat/actions/workflows/ci.yml)
 
-On a 3-server k3s cluster on AWS (20x surge, 60 s warning) Lifeboat had 7 emergency pods ready
-before the surge, reached full capacity 77 s into it (HPA baseline: 163 s), answered 2.5 times
-as many emergency requests within 0.5 s, and lost no paused work.
+**A Kubernetes controller that makes room for emergency services before a traffic surge arrives.**
 
-![Figure 1. Three warning sources vote on a level, the planner decides what to pause, and the active executor carries out the plan while a standby waits.](docs/report/architecture.png)
+When a flash flood hits, emergency websites get a surge of visitors while sharing a cluster with
+analytics jobs and backups. Kubernetes only reacts once those websites are already overloaded.
+Lifeboat acts on early warnings instead: it combines public flood alerts, rainfall readings and a
+traffic forecast, then pauses less important work so the emergency service can scale up in time.
+Paused jobs save their progress first and resume when the crisis is over.
 
-## My part
-I built the cluster side: the 3-server k3s setup on k3d and AWS, one-command deploys, secrets
-handling, the live flood and rainfall feeds, CI, the redesigned Grafana dashboard, and the scripts that ran
-the AWS experiments. I also fixed bugs across the controller found on real clusters.
+Built with Python, Kubernetes (k3s), Prometheus, Grafana and Amazon S3, and measured on a
+three-server cluster on AWS.
 
-This is my copy of a five-person project, with the full commit history. The team repository is
-[aarrcane/lifeboat](https://github.com/aarrcane/lifeboat); the submitted version is tagged
-`v1.0-submission` there.
+## Results
 
-## Try it
-Python 3.12, no cluster needed, about a minute:
+Each setup faced the same 20x traffic surge three times. The flood warning came 60 seconds before
+the surge, and only the full version of Lifeboat acts on it. Values are averages over the three runs.
+
+| Setup | Emergency pods ready when the surge began | Time to full capacity | Emergency requests answered within 0.5 s |
+| --- | ---: | ---: | ---: |
+| Kubernetes autoscaling and pod priority (B0) | 2 | 163 s | 3,117 (33%) |
+| B0 with spare capacity reserved (B1) | 2 | 170 s\* | 2,728 (29%) |
+| Lifeboat without early warnings (B2) | 2 | 97 s | 7,074 (47%) |
+| **Lifeboat** | **7** | **77 s** | **7,698 (47%)** |
+
+\* One of the three B1 runs never reached full capacity, so this is the average of the other two.
+
+- **Faster recovery:** Lifeboat reached full capacity in under half the time of standard
+  autoscaling and answered about 2.5 times as many emergency requests on time.
+- **Value of the warning:** early warnings saved a further 20 seconds compared with Lifeboat reacting
+  on its own. Most of the gain in requests answered comes from freeing capacity quickly.
+- **No lost work:** paused analytics and backup jobs resumed exactly where they stopped.
+- **Survives a crash:** when the active controller was killed mid-crisis, the standby took over
+  in 13 to 22 seconds and kept the plan, in all three tests.
+- **Fewer false alarms:** in offline replays of three non-emergency scenarios, requiring two
+  sources to agree gave no false emergencies. Trusting any single source gave six.
+
+![Emergency pods ready over time for each setup. Lifeboat reaches seven pods before the surge starts.](results/figures/e1_timeline.png)
+
+The raw data and the meaning of every column are in [results/](results/README.md).
+
+## How it works
+
+![Three warning sources vote on an alert level, the planner decides what to pause, and the active executor carries out the plan while a standby waits.](docs/report/architecture.png)
+
+1. **Sense.** Three sources report a level: flood alerts from PUB, rainfall from NEA (both from
+   data.gov.sg), and a forecast of the cluster's own traffic. Every reading is signed and expires.
+2. **Vote.** One source is enough for a cautious first step. An emergency needs two of the three.
+3. **Plan.** The planner picks the work that frees the most room for the least lost progress.
+4. **Act.** The plan is saved in etcd before anything changes. Two controller replicas run at
+   once, so if the active one crashes, the standby finishes the same plan.
+
+Workloads are labelled by importance, from C1 (emergency service) to C4 (backups):
+
+| Level | Trigger | What Lifeboat does |
+| --- | --- | --- |
+| 0 Normal | No warnings | Nothing |
+| 1 Watch | One source reports a warning | Pauses backups (C4) that are not overdue and adds emergency capacity (C1) |
+| 2 Emergency | Two of three sources agree | Scales C1 for the expected surge, releases reserved capacity, and pauses analytics (C3) if more room is needed |
+| 3 Critical | C1 is measurably slow or its pods cannot be placed | Pauses all C3 and C4 work and turns off extra features in the citizen portal (C2) |
+
+Lifeboat steps down one level at a time after a calm period (5 minutes by default), restoring each
+workload to its original settings.
+
+## My contribution
+
+I built the cluster side of this five-person project:
+
+- the three-server k3s setup, on a laptop and on AWS, with one-command deployment
+- secrets handling and the live flood and rainfall feeds
+- the CI pipeline and the redesigned Grafana dashboard
+- the scripts that ran the AWS experiments
+- fixes across the controller for bugs found on real clusters
+
+This repository is my copy, with the full commit history. The team repository is
+[aarrcane/lifeboat](https://github.com/aarrcane/lifeboat), where the submitted version is tagged
+`v1.0-submission`.
+
+## Getting started
+
+### Run the tests
+
+You only need Python 3.12.
+
 ```bash
-python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
-make test                                                # expected: 130 passed
+git clone https://github.com/colossalcap/lifeboat && cd lifeboat
+python3 -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python -m pytest -q
 ```
-To run the whole system on a laptop cluster, see the quick start below. Step-by-step testing
-instructions are in [docs/TESTING.md](docs/TESTING.md), and the AWS guide is in
-[docs/CLUSTER.md](docs/CLUSTER.md).
 
-## Team
-| Role | Member |
-|---|---|
-| Planner, checkpoints, executor, HA and crash tests | Cheung Kai Chun Ronald |
-| Signals, voter and feeds | Lucas Leow |
-| Cluster, deploy, AWS and CI | Hanzalah Bin Mohamad Hisam |
-| Web load and baselines | Faris Zharfan |
-| Observability, forecast, report and video | Muhammad 'Afif Bin Muhd Lotfi Jarhom |
+### Run the whole system on a laptop
 
-## Layout
-| Path | What | Proposal ref |
-|---|---|---|
-| `lifeboat/voter.py` | 2-of-3 vote, expiry/signature check, calm period | Alg. 1, Table 3 |
-| `lifeboat/planner.py` | greedy "cheapest work to lose first" plan | Alg. 2 |
-| `lifeboat/executor.py` | idempotent steps, plan-first, takeover fencing, slow revert | Alg. 3, Fig. 2 |
-| `lifeboat/lease.py`, `k8s_plan_store.py` | Lease leader election; TriagePlan CRD with CAS writes | Table 1 #2, #4 |
-| `lifeboat/override_store.py` | human override shared by both replicas (ConfigMap) | Sec. 4 |
-| `lifeboat/k8s_actions.py`, `checkpoint.py` | target-state actions; checkpoint-before-pause contract (S3) | Table 1 #3 |
-| `lifeboat/forecast.py`, `monitor.py` | Holt forecast (S3), Prometheus + C1-struggling (L3) | Sec. 4 |
-| `lifeboat/forecast_eval.py`, `scripts/demo_p6.py` | forecast benchmark + alpha/beta/horizon sweep | E4 (S3) |
-| `scripts/make_dashboard.py`, `deploy/monitoring/grafana-dashboard.yaml` | Grafana dashboard (18 panels in five sections) | E1-E5 |
-| `scripts/p6_live_check.py` | real Prometheus + webapp + Lifeboat loop, no cluster | E1-E5 |
-| `deploy/monitoring/alert-rules.yaml` | 8 Prometheus alerts, drawn on the dashboard | video |
-| `scripts/plot_results.py`, `export_e4.py`, `e5_crash_test.py` | results CSVs -> figures; E4 export; E5 kill test on a cluster | E1-E5 |
-| `docs/report/architecture.png`, `docs/submission/` | Figure 1; testing instructions (PDF, source `docs/TESTING.md`) | report |
-| `lifeboat/controller.py`, `operator.py` | sense-decide-act loop, Kopf entrypoint | Fig. 1 |
-| `feeds/`, `deploy/feeds/` | PUB (S1) / NEA (S2) feed functions, run as CronJobs (`make feeds`; OpenFaaS packaging in `feeds/stack.yml`), replayer | Sec. 4.1, 5 |
-| `workloads/` | C1/C2 web app, C3/C4 checkpointing worker | Sec. 6 |
-| `deploy/` | CRD, RBAC, 2-replica Lifeboat, demo tiers, PodMonitors | |
-| `loadtest/` | Locust 20x surge | E1/E2 |
-| `tests/` | unit tests incl. crash-takeover scenario (Fig. 2) | E4/E5 |
+You need Docker (at least 4 CPUs and 8 GB of memory), k3d, kubectl, Helm and make. On Windows, use
+WSL2. The first start takes about 10 minutes.
 
-## Quick start (laptop: Docker + k3d + kubectl + helm)
-Full guide, AWS run and troubleshooting: **[docs/CLUSTER.md](docs/CLUSTER.md)**. `make help` lists every target.
 ```bash
-pip install -r requirements-dev.txt && make test        # logic tests, no cluster needed
-make up                                                  # = make cluster import deploy monitoring workloads wait:
-                                                         #   3-server k3d cluster, images, secrets, MinIO,
-                                                         #   controller x2, Prometheus, demo tiers
-make itest                                               # real-cluster check: Lease, TriagePlan, takeover, revert
-make demo                                                # 20x surge + flood warning 60 s ahead, speed 1 (~8 min)
-make experiment RUNS=1                                   # measure E1/E2/E3 for B0, B1, B2, lifeboat
-kubectl -n lifeboat get triageplans -w                   # watch the plan
-make reset                                               # clean L0 before the next run
+make up                                     # cluster, controller, monitoring and demo workloads
+make itest                                  # check takeover and recovery on the real cluster
+make demo                                   # 20x surge with a warning 60 s ahead (about 8 minutes)
+kubectl -n lifeboat get triageplans -w      # watch the plan change (in a second terminal)
+make reset                                  # return to normal before the next run
+make cluster-down                           # delete the cluster
 ```
-In the cluster, checkpoints go to S3: MinIO on laptops (`deploy/05-checkpoint-store.yaml`), a real bucket on AWS (`S3_MODE=aws` in `.env`). Secrets come from your local `.env` (`make secrets`), never from git. The `file` backend is only for unit tests and running the worker on your laptop, since pods don't share `/tmp`.
 
-## Baselines
-All four setups run on the same workloads, load and replayed warnings, with the same cool-down
-(HPA scale-down window 60 s, `LIFEBOAT_CALM_MINUTES=1`). `scripts/run_experiment.py` sets them up.
-- **B0** HPA + pod priority: `deploy/01-priorityclasses.yaml`, `04-demo-workloads.yaml` and the C1 autoscaler `deploy/baselines/hpa-c1.yaml` (CPU 70 %, 2-20 pods); Lifeboat scaled to 0, placeholders 0.
-- **B1** HPA + pod priority + spare room: B0 + 2 `placeholder` pods (already in `04`).
-- **B2** Lifeboat reacting only to measured distress: `LIFEBOAT_EARLY_WARNING=false` (ignores S1-S3, only the measured L3 path fires), no HPA.
-- **lifeboat** full Lifeboat, no HPA. The HPA must never run next to Lifeboat: two controllers writing C1's replicas fight.
+`make help` lists every command.
+
+| Guide | Covers |
+| --- | --- |
+| [docs/CLUSTER.md](docs/CLUSTER.md) | Laptop and AWS setup, secrets, troubleshooting |
+| [docs/TESTING.md](docs/TESTING.md) | Step-by-step walkthrough with the expected output |
+| [results/README.md](results/README.md) | Experiments, result files and how to repeat them |
 
 ## Human override
-An operator can lock the level (for a drill, or to stop triage) through either Lifeboat pod. It is
-stored in the ConfigMap `lifeboat-override`, so every replica applies it and it survives a takeover.
-Every override is logged and counted (`lifeboat_overrides_total`).
+
+An operator can lock the alert level, for a drill or to stop Lifeboat acting. Either replica accepts
+the request, both apply it, and it survives a crash. Every override is logged and counted.
+
 ```bash
 TOKEN=$(kubectl -n lifeboat get secret lifeboat-secrets -o jsonpath='{.data.LIFEBOAT_HMAC_SECRET}' | base64 -d)
 kubectl -n lifeboat port-forward deploy/lifeboat 8081:8081 &
-curl -s -X POST localhost:8081/override -H "X-Lifeboat-Token: $TOKEN" -d '{"level": 2, "who": "alice"}'     # lock at L2
-curl -s -X POST localhost:8081/override -H "X-Lifeboat-Token: $TOKEN" -d '{"level": null, "who": "alice"}'  # back to the vote
+
+# lock at level 2
+curl -s -X POST localhost:8081/override -H "X-Lifeboat-Token: $TOKEN" -d '{"level": 2, "who": "alice"}'
+# return to automatic voting
+curl -s -X POST localhost:8081/override -H "X-Lifeboat-Token: $TOKEN" -d '{"level": null, "who": "alice"}'
 ```
-`level` must be `null` or 0-3 (anything else: 400). `make reset` removes the override.
 
-## Results files
-Every experiment ends as one CSV in `results/` (E1-E3 and E5 measured on AWS, 3 x t3.large, 3 runs
-per setup; E4 is an offline replay through the real voter). `python scripts/plot_results.py`
-turns them into `results/figures/`; cluster evidence is in `results/aws_evidence/`.
+`level` must be 0 to 3, or `null` to clear the lock. `make reset` also clears it.
 
-| Exp | CSV | Made by | Columns |
-| --- | --- | --- | --- |
-| E1/E2 | `e1_e2_summary.csv` | `scripts/run_experiment.py` | `setup` (B0, B1, B2, lifeboat), `run`; `e1_surge_to_capacity_s` (t = 150 s until C1 has 10 ready pods; negative = ready before the surge, empty = never); `alert_to_ready_s` (first level change to all planned C1 pods ready); `c1_ready_at_surge`; `c1_served_pct`, `p50_ms`, `p95_ms` (Locust, surge window, served = 200 within 0.5 s); `c2_served_pct` |
-| E1 | `runs/<setup>-<run>/timeline.csv` | same | one row per second: `t,c1_ready,c1_spec,level,plan_steps,c3_suspend,c3_active,c4_suspend,c4_active,placeholder_ready`; `locust.log` and `e3.log` beside it |
-| E3 | `e3_work_saved.csv` | same, from worker lifecycle events in the checkpoint store | `setup,run,workload`; `progress_lost_s` (work redone after resuming); `restore_s` (crisis end until running again at original settings) |
-| E4 | `e4_alerts.csv` | `scripts/export_e4.py` | `scenario,true_crisis,voter,peak_level,false_l2_alarms,false_l2_s,missed,flips` (`naive` = any one source, `lifeboat` = 2 of 3) |
-| E5 | `e5_crash.csv` | `scripts/e5_crash_test.py` (during a replay at L2) | `test,run,takeover_s`; plan steps total / left half done / mismatched (target 0); `takeover_increment` (fencing, at least 1); level and steps before and after; `plan_kept`; Lifeboat CPU and memory |
+## Project structure
 
-`results/model/e1_e2_model.csv` (`scripts/run_p5_baseline.py`) is the pre-AWS model prediction,
-not a measurement.
+| Path | Contents |
+| --- | --- |
+| `lifeboat/` | The controller |
+| `lifeboat/voter.py`, `planner.py`, `executor.py` | The three core algorithms: vote, plan, act |
+| `lifeboat/lease.py`, `k8s_plan_store.py` | Leader election and the saved plan |
+| `lifeboat/forecast.py`, `monitor.py` | Traffic forecast and Prometheus health checks |
+| `lifeboat/ingest.py`, `signing.py` | HTTP endpoint for signed readings and overrides |
+| `feeds/` | PUB and NEA feeds, a replayer for recorded scenarios, and an example earthquake feed |
+| `workloads/` | Demo web service and a batch worker that saves its progress |
+| `deploy/` | Kubernetes manifests, Grafana dashboard and Prometheus alerts |
+| `loadtest/` | Locust surge test and baseline definitions |
+| `scripts/` | Cluster setup, experiments and plotting |
+| `tests/` | Unit tests, and an integration check that runs on a real cluster |
 
-## Known limits
-C1 is sized from the traffic it *serves*, so a sudden surge is followed step by step; the planner
-checks cluster-wide free CPU, not per-node fit; Lease expiry assumes NTP-synchronised clocks; the
-experiments shorten the calm period to 1 minute; one signing key for all feeds and the override.
-Everyone deploying to the same cluster needs the same `.env` (shared privately, see `docs/CLUSTER.md`).
+## Known limitations
+
+- Even with Lifeboat, just under half of the emergency requests met the 0.5 s target during the surge.
+- Emergency capacity is sized from the traffic being served, so a sudden surge is followed in steps.
+- The planner checks free CPU across the whole cluster, not whether each pod fits on a node.
+- Leader election assumes the servers' clocks are synchronised.
+- All feeds and the override share one signing key.
+- The experiments used a calm period of 1 minute instead of the default 5.
+
+## Team
+
+Built for CSC3104 Cloud and Distributed Computing at the Singapore Institute of Technology, 2026.
+
+| Member | Role |
+| --- | --- |
+| Hanzalah Bin Mohamad Hisam | Cluster, deployment, AWS and CI |
+| Cheung Kai Chun Ronald | Planner, checkpoints, executor, high availability and crash tests |
+| Lucas Leow | Signals, voter and feeds |
+| Faris Zharfan | Web load and baselines |
+| Muhammad 'Afif Bin Muhd Lotfi Jarhom | Observability, forecast, report and video |
