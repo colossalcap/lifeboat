@@ -9,19 +9,18 @@ from kubernetes.client.rest import ApiException
 from .models import PlanRecord
 from .plan_store import Fenced
 
-TIMEOUT_S = 5            # every API call: a hung call must not stall the loop past the Lease
-
 GROUP, VERSION, PLURAL, KIND = "lifeboat.sit.edu", "v1", "triageplans", "TriagePlan"
 
 
 class K8sPlanStore:
-    def __init__(self, namespace: str, name: str = "current"):
-        self.ns, self.name = namespace, name
+    def __init__(self, namespace: str, name: str = "current", timeout_s: float = 5.0):
+        self.ns, self.name, self.timeout = namespace, name, timeout_s
         self.api = client.CustomObjectsApi()
 
     def _read(self) -> Optional[dict]:
         try:
-            return self.api.get_namespaced_custom_object(GROUP, VERSION, self.ns, PLURAL, self.name, _request_timeout=TIMEOUT_S)
+            return self.api.get_namespaced_custom_object(GROUP, VERSION, self.ns, PLURAL, self.name,
+                                                         _request_timeout=self.timeout)
         except ApiException as e:
             if e.status == 404:
                 return None
@@ -40,12 +39,14 @@ class K8sPlanStore:
                     "spec": rec.to_spec()}
             try:
                 if cur is None:
-                    self.api.create_namespaced_custom_object(GROUP, VERSION, self.ns, PLURAL, body, _request_timeout=TIMEOUT_S)
+                    self.api.create_namespaced_custom_object(GROUP, VERSION, self.ns, PLURAL, body,
+                                                             _request_timeout=self.timeout)
                     return
                 if rec.takeover < int(cur.get("spec", {}).get("takeover", 0)):
                     raise Fenced("a newer executor owns the plan")
                 body["metadata"]["resourceVersion"] = cur["metadata"]["resourceVersion"]
-                self.api.replace_namespaced_custom_object(GROUP, VERSION, self.ns, PLURAL, self.name, body, _request_timeout=TIMEOUT_S)
+                self.api.replace_namespaced_custom_object(GROUP, VERSION, self.ns, PLURAL, self.name, body,
+                                                          _request_timeout=self.timeout)
                 return
             except ApiException as e:
                 if e.status == 409:

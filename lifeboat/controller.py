@@ -20,7 +20,7 @@ from .monitor import Monitor
 from .override_store import NONE as NO_OVERRIDE, K8sOverrideStore
 from .planner import c1_floor_from_plan, c1_sizing_rps, make_plan
 from .signing import sign
-from .voter import Voter
+from .voter import Voter, latest_per_source
 
 log = logging.getLogger("lifeboat")
 
@@ -42,13 +42,14 @@ class Lifeboat:
         self.c1_traffic = TrafficForecaster(cfg.holt_alpha, cfg.holt_beta, cfg.forecast_horizon_steps,
                                             cfg.x_factor, cfg.y_factor, cfg.forecast_warmup_samples)
         self._last_c1_rps: float | None = None
-        self.store = K8sPlanStore(cfg.system_namespace, cfg.plan_name)
-        self.overrides = K8sOverrideStore(cfg.system_namespace)
+        self.store = K8sPlanStore(cfg.system_namespace, cfg.plan_name, cfg.api_timeout_s)
+        self.overrides = K8sOverrideStore(cfg.system_namespace, timeout_s=cfg.api_timeout_s)
         self._override_seen = NO_OVERRIDE
         self._last_loop = time.time()
         self.executor = Executor(
             self.store, K8sActions(cfg, self.cp),
-            LeaseElector(cfg.identity, cfg.lease_name, cfg.system_namespace, cfg.lease_duration_s))
+            LeaseElector(cfg.identity, cfg.lease_name, cfg.system_namespace, cfg.lease_duration_s,
+                         cfg.api_timeout_s))
         self._last_sample = 0.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -148,10 +149,7 @@ class Lifeboat:
         metrics.LEVEL.set(int(level))
         metrics.C1_STRUGGLING.set(int(struggling))
         metrics.IS_ACTIVE.set(int(self.executor.is_active))
-        latest: dict[str, Reading] = {}
-        for r in self.voter.valid_readings(readings, now):
-            if r.source not in latest or r.ts > latest[r.source].ts:
-                latest[r.source] = r
+        latest = latest_per_source(self.voter.valid_readings(readings, now))
         # no valid reading => 0, so the dashboard shows a feed that went silent
         for src in sorted({"S1", "S2", "S3"} | set(latest)):
             metrics.SOURCE_LEVEL.labels(src).set(latest[src].level if src in latest else 0)

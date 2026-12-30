@@ -9,6 +9,15 @@ from .signing import verify
 FUTURE_SKEW_S = 30.0          # same tolerance as ingest.MAX_CLOCK_SKEW_S
 
 
+def latest_per_source(readings: Iterable[Reading]) -> dict[str, Reading]:
+    """The newest reading of each source, so one noisy feed can't vote twice."""
+    latest: dict[str, Reading] = {}
+    for r in readings:
+        if r.source not in latest or r.ts > latest[r.source].ts:
+            latest[r.source] = r
+    return latest
+
+
 class Voter:
     def __init__(self, secret: str, calm_seconds: float, window_s: float = 600.0,
                  naive: bool = False):
@@ -41,12 +50,7 @@ class Voter:
                 and verify(r, self.secret)]
 
     def target(self, readings: Iterable[Reading], now: float, c1_struggling: bool) -> Level:
-        valid = self.valid_readings(readings, now)
-        # one (latest) reading per source so one noisy feed can't vote twice
-        latest: dict[str, Reading] = {}
-        for r in valid:
-            if r.source not in latest or r.ts > latest[r.source].ts:
-                latest[r.source] = r
+        latest = latest_per_source(self.valid_readings(readings, now))
         levels = sorted((r.level for r in latest.values()), reverse=True)
         agreed = levels[1] if len(levels) >= 2 else 0          # highest level >=2 sources support
         if c1_struggling:

@@ -12,8 +12,6 @@ from .config import Config
 from .models import Step
 from .plan_store import Gone
 
-TIMEOUT_S = 5            # every API call: a hung call must not stall the loop past the Lease
-
 log = logging.getLogger("lifeboat.actions")
 
 
@@ -32,12 +30,15 @@ class K8sActions:
             raise
 
     def _read(self, s: Step) -> dict:
+        timeout = self.cfg.api_timeout_s
         if s.action == "suspend_job":
-            return {"suspend": bool(self.batch.read_namespaced_job(s.name, s.namespace, _request_timeout=TIMEOUT_S).spec.suspend)}
+            job = self.batch.read_namespaced_job(s.name, s.namespace, _request_timeout=timeout)
+            return {"suspend": bool(job.spec.suspend)}
         if s.action == "scale_deployment":
-            return {"replicas": self.apps.read_namespaced_deployment(s.name, s.namespace, _request_timeout=TIMEOUT_S).spec.replicas}
+            deployment = self.apps.read_namespaced_deployment(s.name, s.namespace, _request_timeout=timeout)
+            return {"replicas": deployment.spec.replicas}
         if s.action == "set_configmap":
-            data = self.core.read_namespaced_config_map(s.name, s.namespace, _request_timeout=TIMEOUT_S).data or {}
+            data = self.core.read_namespaced_config_map(s.name, s.namespace, _request_timeout=timeout).data or {}
             return {"data": {k: data.get(k) for k in s.params["data"]}}
         raise ValueError(s.action)
 
@@ -59,13 +60,16 @@ class K8sActions:
             raise
 
     def _write(self, s: Step, state: dict) -> None:
+        timeout = self.cfg.api_timeout_s
         if s.action == "suspend_job":
-            self.batch.patch_namespaced_job(s.name, s.namespace, {"spec": {"suspend": state["suspend"]}}, _request_timeout=TIMEOUT_S)
+            self.batch.patch_namespaced_job(
+                s.name, s.namespace, {"spec": {"suspend": state["suspend"]}}, _request_timeout=timeout)
         elif s.action == "scale_deployment":
             self.apps.patch_namespaced_deployment_scale(
-                s.name, s.namespace, {"spec": {"replicas": state["replicas"]}}, _request_timeout=TIMEOUT_S)
+                s.name, s.namespace, {"spec": {"replicas": state["replicas"]}}, _request_timeout=timeout)
         elif s.action == "set_configmap":
-            self.core.patch_namespaced_config_map(s.name, s.namespace, {"data": state["data"]}, _request_timeout=TIMEOUT_S)  # None => delete key
+            self.core.patch_namespaced_config_map(              # a None value deletes the key
+                s.name, s.namespace, {"data": state["data"]}, _request_timeout=timeout)
 
     def apply(self, s: Step) -> None:
         target = self._target(s)

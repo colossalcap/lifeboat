@@ -13,10 +13,12 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
+from kubernetes import client
+from kubernetes.client.rest import ApiException
+
 from .models import Level
 
 NAME = "lifeboat-override"
-TIMEOUT_S = 5
 
 
 @dataclass(frozen=True)
@@ -59,15 +61,13 @@ class InMemoryOverrideStore:
 
 
 class K8sOverrideStore:
-    def __init__(self, namespace: str, name: str = NAME):
-        from kubernetes import client
-        self.ns, self.name = namespace, name
+    def __init__(self, namespace: str, name: str = NAME, timeout_s: float = 5.0):
+        self.ns, self.name, self.timeout = namespace, name, timeout_s
         self.core = client.CoreV1Api()
 
     def get(self) -> Override:
-        from kubernetes.client.rest import ApiException
         try:
-            cm = self.core.read_namespaced_config_map(self.name, self.ns, _request_timeout=TIMEOUT_S)
+            cm = self.core.read_namespaced_config_map(self.name, self.ns, _request_timeout=self.timeout)
         except ApiException as e:
             if e.status == 404:
                 return NONE
@@ -75,16 +75,14 @@ class K8sOverrideStore:
         return Override.from_data(cm.data)
 
     def set(self, level: Optional[Level], who: str) -> Override:
-        from kubernetes import client
-        from kubernetes.client.rest import ApiException
         ov = Override(level, who, round(time.time(), 3))
         try:
             self.core.patch_namespaced_config_map(self.name, self.ns, {"data": ov.to_data()},
-                                                  _request_timeout=TIMEOUT_S)
+                                                  _request_timeout=self.timeout)
         except ApiException as e:
             if e.status != 404:
                 raise
             body = client.V1ConfigMap(metadata=client.V1ObjectMeta(name=self.name, namespace=self.ns),
                                       data=ov.to_data())
-            self.core.create_namespaced_config_map(self.ns, body, _request_timeout=TIMEOUT_S)
+            self.core.create_namespaced_config_map(self.ns, body, _request_timeout=self.timeout)
         return ov
